@@ -1,0 +1,87 @@
+
+services:
+  # ===================================
+  # Base de Datos PostgreSQL
+  # ===================================
+  database:
+    image: postgres:15-alpine
+    container_name: restaurant-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: restaurant
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: restaurant123
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+
+    ports:
+      - "8081:8080"
+
+    volumes:
+      # Persistencia de datos
+      - postgres-data:/var/lib/postgresql/data
+      # Script de inicialización (opcional)
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+
+    networks:
+      - restaurant-network
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===================================
+  # Aplicación Backend
+  # ===================================
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.multistage
+
+    image: restaurant-manager:compose
+    container_name: restaurant-backend
+    restart: unless-stopped
+
+    depends_on:
+      database:
+        condition: service_healthy
+
+    environment:
+      # Database connection (coincide con DatabaseConnection.java)
+      DB_HOST: database
+      DB_PORT: "5432"
+      DB_NAME: restaurant
+      DB_USER: postgres
+      DB_PASSWORD: restaurant123
+
+      # Java options
+      JAVA_OPTS: "-Xmx256m -Xms128m"
+
+    ports:
+      - "8080:8080"
+
+    networks:
+      - restaurant-network
+
+    healthcheck:
+      test: ["CMD", "java", "-cp", "app.jar", "com.restaurant.manager.HealthCheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+# ===================================
+# Volúmenes
+# ===================================
+volumes:
+  postgres-data:
+    driver: local
+
+# ===================================
+# Redes
+# ===================================
+networks:
+  restaurant-network:
+    driver: bridge
